@@ -1,88 +1,84 @@
-"""Приложение Pygame и цикл событий для игры «Жизнь» Конвея."""
+"""Главный цикл и обработка управления приложением."""
 
 import pygame
 
-from src.models.game_of_life import (
-    CELL_SIZE,
-    GRID_HEIGHT,
-    GRID_WIDTH,
-    WINDOW_HEIGHT,
-    WINDOW_WIDTH,
-    GameOfLife,
-)
-from src.renderers.renderer import draw_game
+from src.models.solar_system import SolarSystem
+from src.renderers.renderer import Renderer
+
+
+WINDOW_SIZE = (1200, 820)
+BACKGROUND_FPS = 60
 
 
 class App:
-    """Управляет окном, вводом пользователя и ходом симуляции."""
+    """Окно Pygame, состояние симуляции и обработка ввода."""
 
     def __init__(self) -> None:
-        """Создать окно и симуляцию со случайным начальным состоянием."""
+        """Инициализировать окно, модель и отрисовщик."""
         pygame.init()
-        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-        pygame.display.set_caption("Игра Жизнь")
-        self.font = pygame.font.SysFont("Arial", 20)
+        self.fullscreen = True
+        self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        pygame.display.set_caption("Солнечная система — простая анимация")
         self.clock = pygame.time.Clock()
-        self.game = GameOfLife(GRID_WIDTH, GRID_HEIGHT)
-        self.game.randomize()
-        self.is_running = False
-        self.steps_per_second = 8
-        self.last_step_time = 0
+        self.system = SolarSystem()
+        self.renderer = Renderer(self.screen.get_size())
+        self.paused = False
+        self.speed_multiplier = 1.0
 
     def handle_event(self, event: pygame.event.Event) -> bool:
-        """Обработать событие Pygame; вернуть False, если приложение нужно закрыть."""
+        """Обработать событие; вернуть False при запросе выхода."""
         if event.type == pygame.QUIT:
             return False
         if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                return False
             if event.key == pygame.K_SPACE:
-                self.is_running = not self.is_running
+                self.paused = not self.paused
+            elif event.key == pygame.K_F11:
+                self.fullscreen = not self.fullscreen
+                if self.fullscreen:
+                    self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                else:
+                    self.screen = pygame.display.set_mode(WINDOW_SIZE)
+                self.renderer = Renderer(self.screen.get_size())
             elif event.key == pygame.K_r:
-                self.game.randomize()
-            elif event.key == pygame.K_c:
-                self.game.clear()
-                self.is_running = False
-            elif event.key == pygame.K_UP:
-                self.steps_per_second = min(30, self.steps_per_second + 1)
-            elif event.key == pygame.K_DOWN:
-                self.steps_per_second = max(1, self.steps_per_second - 1)
-            elif event.key == pygame.K_n and not self.is_running:
-                self.game.step()
+                self.system = SolarSystem()
+            elif event.key in (pygame.K_UP, pygame.K_EQUALS, pygame.K_PLUS):
+                self.speed_multiplier = min(4.0, self.speed_multiplier + 0.25)
+            elif event.key in (pygame.K_DOWN, pygame.K_MINUS):
+                self.speed_multiplier = max(0.25, self.speed_multiplier - 0.25)
+            elif event.key == pygame.K_LEFT:
+                self.system.change_date(days=-1)
+            elif event.key == pygame.K_RIGHT:
+                self.system.change_date(days=1)
+            elif event.key == pygame.K_PAGEUP:
+                if event.mod & pygame.KMOD_SHIFT:
+                    self.system.change_date(years=1)
+                else:
+                    self.system.change_date(months=1)
+            elif event.key == pygame.K_PAGEDOWN:
+                if event.mod & pygame.KMOD_SHIFT:
+                    self.system.change_date(years=-1)
+                else:
+                    self.system.change_date(months=-1)
         return True
 
-    def handle_mouse(self) -> None:
-        """Изменить клетки поля при удержании кнопок мыши."""
-        mouse_x, mouse_y = pygame.mouse.get_pos()
-        buttons = pygame.mouse.get_pressed()
-        if mouse_y < GRID_HEIGHT * CELL_SIZE:
-            column = mouse_x // CELL_SIZE
-            row = mouse_y // CELL_SIZE
-            if buttons[0]:
-                self.game.toggle_cell(column, row, True)
-            elif buttons[2]:
-                self.game.toggle_cell(column, row, False)
-
     def run(self) -> None:
-        """Запустить главный цикл обработки событий, обновления и отрисовки."""
-        application_running = True
-        while application_running:
+        """Выполнять цикл обработки событий, обновления и отрисовки."""
+        running = True
+        while running:
             for event in pygame.event.get():
-                application_running = self.handle_event(event) and application_running
+                running = self.handle_event(event) and running
 
-            self.handle_mouse()
-            current_time = pygame.time.get_ticks()
-            if self.is_running and current_time - self.last_step_time >= 1000 // self.steps_per_second:
-                self.game.step()
-                self.last_step_time = current_time
-
-            draw_game(
+            delta_time = min(self.clock.tick(BACKGROUND_FPS) / 1000.0, 0.05)
+            if not self.paused:
+                self.system.update(delta_time, self.speed_multiplier)
+            self.renderer.draw(
                 self.screen,
-                self.game,
-                self.font,
-                self.is_running,
-                self.steps_per_second,
+                self.system,
+                self.paused,
+                self.speed_multiplier,
             )
             pygame.display.flip()
-            self.clock.tick(60)
 
         pygame.quit()
-
